@@ -4,7 +4,7 @@ import {
   ShoppingBag, Search, MapPin, MessageCircle, Heart, Plus, X,
   Star, ShieldCheck, Eye, Flame, Trash2, CheckCircle2,
   Sparkles, Loader2, Play, Store, Home, Compass, Zap, Share2,
-  Image as ImageIcon, Video,
+  Image as ImageIcon, Video, Link2, ExternalLink,
 } from "lucide-react";
 
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
@@ -176,6 +176,13 @@ async function uploadMediaFile(file, folder) {
   return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${filePath}`;
 }
 
+function normalizeLiveUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 function LiveSoukSoukPinLogo() {
   return (
     <div className="flex items-center gap-2 select-none">
@@ -220,7 +227,7 @@ export default function LiveSoukHome() {
   const [videoFile, setVideoFile] = useState(null);
   const [formData, setFormData] = useState({
     title: "", seller: "", city: "الدار البيضاء • Casablanca", category: "ملابس",
-    price: "", whatsapp: "",
+    price: "", whatsapp: "", live_url: "",
   });
 
   const country = COUNTRIES[countryCode];
@@ -260,6 +267,8 @@ export default function LiveSoukHome() {
       ]);
 
       const cleanWa = formData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
+      const cleanLiveUrl = normalizeLiveUrl(formData.live_url);
+
       const payload = {
         title: formData.title.trim(),
         seller: formData.seller.trim(),
@@ -267,6 +276,7 @@ export default function LiveSoukHome() {
         category: formData.category,
         price: Number(formData.price),
         whatsapp: cleanWa,
+        live_url: cleanLiveUrl || null,
         delivery: bi("الدفع عند الاستلام", "Paiement à la livraison", "Cash on Delivery"),
         rating: 5.0,
         verified: true,
@@ -298,8 +308,17 @@ export default function LiveSoukHome() {
       setImageFile(null);
       setVideoFile(null);
       const firstCity = country.cities[0];
-      setFormData({ title: "", seller: "", city: `${firstCity.ar} • ${firstCity.alt}`, category: "ملابس", price: "", whatsapp: "" });
+      setFormData({ title: "", seller: "", city: `${firstCity.ar} • ${firstCity.alt}`, category: "ملابس", price: "", whatsapp: "", live_url: "" });
     }
+  };
+
+  const handleOpenStream = (item) => {
+    const targetUrl = normalizeLiveUrl(item.live_url);
+    if (targetUrl) {
+      window.open(targetUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setActiveStream(item);
   };
 
   const toggleFavorite = (id) => setFavorites((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -416,7 +435,7 @@ export default function LiveSoukHome() {
               <span className="text-[10px] font-bold text-[#5C4E42]">{bi("بثك", "Direct", "Live")}</span>
             </button>
             {streams.slice(0, 10).map((story) => (
-              <button type="button" key={`story-${story.id}`} onClick={() => setActiveStream(story)} className="flex flex-col items-center gap-1 shrink-0">
+              <button type="button" key={`story-${story.id}`} onClick={() => handleOpenStream(story)} className="flex flex-col items-center gap-1 shrink-0">
                 <div style={{ background: "linear-gradient(45deg, #D4A33C, #B44328, #2E5A44)" }} className="relative p-[2.5px] rounded-full">
                   {story.image_url ? (
                     <img src={story.image_url} alt={story.seller} className="w-[52px] h-[52px] rounded-full object-cover border-2 border-[#FAF7F2]" />
@@ -517,7 +536,7 @@ export default function LiveSoukHome() {
               return (
                 <article key={item.id} className="bg-[#FAF7F2] rounded-[26px] border border-[#E5DEC9] overflow-hidden shadow-sm hover:shadow-lg transition flex flex-col">
                   <div
-                    onClick={() => setActiveStream(item)}
+                    onClick={() => handleOpenStream(item)}
                     style={{ background: cardBg }}
                     className="relative h-56 p-4 text-white flex flex-col justify-between cursor-pointer overflow-hidden"
                   >
@@ -567,10 +586,12 @@ export default function LiveSoukHome() {
                         </div>
                       )}
                       <span className="bg-black/45 backdrop-blur-md px-3 py-1 rounded-full text-[10px] font-extrabold text-[#FDE68A] flex items-center gap-1.5 shadow">
-                        <Play className="w-3 h-3 fill-[#FDE68A]" />
-                        {item.video_url
-                          ? bi("شاهد فيديو المنتج", "Voir la vidéo", "Watch Video")
-                          : bi("شاهد العرض المباشر", "Voir le direct", "Watch Live")}
+                        {item.live_url ? <ExternalLink className="w-3 h-3 text-[#FDE68A]" /> : <Play className="w-3 h-3 fill-[#FDE68A]" />}
+                        {item.live_url
+                          ? bi("شاهد العرض المباشر", "Voir le direct", "Watch Live")
+                          : item.video_url
+                            ? bi("شاهد فيديو المنتج", "Voir la vidéo", "Watch Video")
+                            : bi("شاهد العرض المباشر", "Voir le direct", "Watch Live")}
                       </span>
                     </div>
 
@@ -682,6 +703,21 @@ export default function LiveSoukHome() {
               <div>
                 <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("رقم واتساب *", "WhatsApp *", "WhatsApp *")}</label>
                 <input required type="tel" value={formData.whatsapp} onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })} className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 font-bold text-[#5C4E42] mb-1 text-xs">
+                  <Link2 className="w-3.5 h-3.5 text-[#B44328]" />
+                  <span>{bi("رابط البث المباشر (اختياري)", "Lien du direct (optionnel)", "Live Stream Link (optional)")}</span>
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={formData.live_url}
+                  onChange={(e) => setFormData({ ...formData, live_url: e.target.value })}
+                  placeholder="https://tiktok.com/... أو instagram.com/... أو youtube.com/..."
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9] text-xs"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-1">
