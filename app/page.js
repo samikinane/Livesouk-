@@ -309,12 +309,38 @@ export default function LiveSoukHome() {
   };
   const removeFromCart = (idx) => setCart((p) => p.filter((_, i) => i !== idx));
 
+  const formatPhone = (rawPhone) => {
+    const raw = String(rawPhone || "").replace(/[^0-9]/g, "");
+    if (!raw) return "";
+    return raw.startsWith("0") ? country.dial + raw.slice(1) : raw;
+  };
+
   const openWhatsApp = (item) => {
-    const raw = String(item.whatsapp || "").replace(/[^0-9]/g, "");
-    if (!raw) return;
-    const phone = raw.startsWith("0") ? country.dial + raw.slice(1) : raw;
+    const phone = formatPhone(item.whatsapp);
+    if (!phone) return;
     const text = encodeURIComponent(`LiveSouk (${country.name}): "${item.title}" - ${item.price} ${country.currency}`);
     window.open(`https://wa.me/${phone}?text=${text}`, "_blank");
+  };
+
+  const openCartWhatsApp = () => {
+    if (cart.length === 0) return;
+    const firstValidItem = cart.find((item) => formatPhone(item.whatsapp));
+    const phone = formatPhone(firstValidItem?.whatsapp);
+    if (!phone) return;
+
+    const total = cart.reduce((sum, item) => sum + Number(item.price || 0), 0);
+    const itemsLines = cart
+      .map((item, idx) => `${idx + 1}. ${item.title} (${item.seller || "Boutique"}) — ${item.price} ${country.currency}`)
+      .join("\n");
+
+    const message = [
+      `LiveSouk (${country.name})`,
+      `عدد المنتجات: ${cart.length}`,
+      itemsLines,
+      `المجموع الكلي: ${total} ${country.currency}`,
+    ].join("\n");
+
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank");
   };
 
   const filteredStreams = streams.filter((item) => {
@@ -715,6 +741,7 @@ export default function LiveSoukHome() {
                     <div key={idx} className="py-3.5 flex items-center justify-between gap-3">
                       <div>
                         <p className="font-bold text-sm">{item.title}</p>
+                        <p className="text-[11px] text-[#7A6B5D]">{item.seller}</p>
                         <p className="text-xs text-[#B44328] font-bold">{item.price} {country.currency}</p>
                       </div>
                       <button type="button" onClick={() => removeFromCart(idx)} className="p-2 text-[#7A6B5D]"><Trash2 className="w-4 h-4" /></button>
@@ -726,7 +753,7 @@ export default function LiveSoukHome() {
             {cart.length > 0 && (
               <div className="pt-4 border-t border-[#E5DEC9]">
                 <div className="flex justify-between font-black text-sm mb-4"><span>{bi("المجموع", "Total", "Total")}:</span><span className="text-[#B44328]">{totalCartPrice} {country.currency}</span></div>
-                <button type="button" onClick={() => openWhatsApp(cart[0])} style={{ backgroundColor: "#2E5A44" }} className="w-full py-3.5 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2">
+                <button type="button" onClick={openCartWhatsApp} style={{ backgroundColor: "#2E5A44" }} className="w-full py-3.5 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2">
                   <MessageCircle className="w-5 h-5" /><span>{bi("إتمام الطلب عبر واتساب", "Commander sur WhatsApp", "Checkout on WhatsApp")}</span>
                 </button>
               </div>
