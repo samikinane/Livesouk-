@@ -1,28 +1,30 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "LiveSouk | التسوق المباشر في المغرب",
-  description: "اكتشف العروض المباشرة واطلب عبر واتساب مع الدفع عند الاستلام في جميع مدن المغرب",
-  manifest: "/manifest.json",
-  themeColor: "#e11d48",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "LiveSouk",
+  title: "LiveSouk | سوق العروض المباشرة وطلب فوري عبر واتساب",
+  description:
+    "اكتشف عروضاً مباشرة من متاجر وبائعين موثوقين في المغرب مع صور وفيديوهات واضحة، توصيل واضح، وطلب مباشر عبر واتساب والدفع عند الاستلام.",
+  openGraph: {
+    title: "LiveSouk — سوق التسوق المباشر عبر واتساب",
+    description:
+      "عروض حية ومنتجات مختارة مع إمكانية الطلب المباشر عبر واتساب أو عبر السلة المجمعة بكل سهولة وموثوقية.",
+    url: "https://livesouk.vercel.app",
+    siteName: "LiveSouk",
+    locale: "ar_MA",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "LiveSouk | سوق العروض المباشرة",
+    description:
+      "تسوق عروضاً مباشرة وتواصل فوراً مع البائع عبر واتساب.",
   },
 };
 
 export default function RootLayout({ children }) {
   return (
     <html lang="ar" dir="rtl">
-      <head>
-        <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#e11d48" />
-        <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3081/3081559.png" />
-      </head>
-      <body className="bg-slate-50 text-slate-900 antialiased">
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
