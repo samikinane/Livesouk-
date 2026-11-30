@@ -10,6 +10,8 @@ import {
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v1";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v1";
 
 const COUNTRIES = {
   MA: {
@@ -208,6 +210,16 @@ function LiveSoukSoukPinLogo() {
   );
 }
 
+const DEFAULT_FORM = {
+  title: "",
+  seller: "",
+  city: "الدار البيضاء • Casablanca",
+  category: "ملابس",
+  price: "",
+  whatsapp: "",
+  live_url: "",
+};
+
 export default function LiveSoukHome() {
   const [countryCode, setCountryCode] = useState("MA");
   const [streams, setStreams] = useState([]);
@@ -225,14 +237,69 @@ export default function LiveSoukHome() {
   const [toast, setToast] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [videoFile, setVideoFile] = useState(null);
-  const [formData, setFormData] = useState({
-    title: "", seller: "", city: "الدار البيضاء • Casablanca", category: "ملابس",
-    price: "", whatsapp: "", live_url: "",
-  });
+  const [formData, setFormData] = useState(DEFAULT_FORM);
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   const country = COUNTRIES[countryCode];
   const isFr = country.secondLang === "fr";
   const bi = (ar, fr, en) => `${ar} • ${isFr ? fr : en}`;
+
+  useEffect(() => {
+    try {
+      const savedDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (parsed && typeof parsed === "object") {
+          setFormData((prev) => ({ ...prev, ...parsed }));
+        }
+      }
+      if (localStorage.getItem(MODAL_OPEN_KEY) === "true") {
+        setIsAddModalOpen(true);
+      }
+    } catch {}
+    setDraftLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftLoaded) return;
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(formData));
+    } catch {}
+  }, [formData, draftLoaded]);
+
+  useEffect(() => {
+    if (!draftLoaded) return;
+    try {
+      if (isAddModalOpen) {
+        localStorage.setItem(MODAL_OPEN_KEY, "true");
+      } else {
+        localStorage.removeItem(MODAL_OPEN_KEY);
+      }
+    } catch {}
+  }, [isAddModalOpen, draftLoaded]);
+
+  const openAddModal = () => setIsAddModalOpen(true);
+  const closeAddModal = () => setIsAddModalOpen(false);
+
+  const clearDraft = () => {
+    const firstCity = country.cities[0];
+    const resetValues = {
+      title: "",
+      seller: "",
+      city: `${firstCity.ar} • ${firstCity.alt}`,
+      category: "ملابس",
+      price: "",
+      whatsapp: "",
+      live_url: "",
+    };
+    setFormData(resetValues);
+    setImageFile(null);
+    setVideoFile(null);
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      localStorage.removeItem(MODAL_OPEN_KEY);
+    } catch {}
+  };
 
   const handleCountryChange = (newCode) => {
     setCountryCode(newCode);
@@ -301,14 +368,11 @@ export default function LiveSoukHome() {
         const rows = await res.json();
         setStreams((prev) => [rows[0] || { ...payload, id: Date.now() }, ...prev]);
         showToast(bi("تم النشر بنجاح", "Publié avec succès", "Published successfully"));
+        clearDraft();
+        setIsAddModalOpen(false);
       }
     } finally {
       setSubmitting(false);
-      setIsAddModalOpen(false);
-      setImageFile(null);
-      setVideoFile(null);
-      const firstCity = country.cities[0];
-      setFormData({ title: "", seller: "", city: `${firstCity.ar} • ${firstCity.alt}`, category: "ملابس", price: "", whatsapp: "", live_url: "" });
     }
   };
 
@@ -428,7 +492,7 @@ export default function LiveSoukHome() {
       {streams.length > 0 && (
         <section className="max-w-6xl mx-auto px-4 pt-3.5">
           <div className="flex items-center gap-3.5 overflow-x-auto pb-2 no-scrollbar">
-            <button type="button" onClick={() => setIsAddModalOpen(true)} className="flex flex-col items-center gap-1 shrink-0">
+            <button type="button" onClick={openAddModal} className="flex flex-col items-center gap-1 shrink-0">
               <div className="w-14 h-14 rounded-full bg-[#FAF7F2] border-2 border-dashed border-[#B44328] flex items-center justify-center text-[#B44328]">
                 <Plus className="w-5 h-5" />
               </div>
@@ -467,7 +531,7 @@ export default function LiveSoukHome() {
               {bi("اطلب مباشرة عبر واتساب", "Commandez directement sur WhatsApp", "Order directly via WhatsApp")}
             </p>
           </div>
-          <button type="button" onClick={() => setIsAddModalOpen(true)} className="self-start sm:self-center bg-[#FAF7F2] text-[#B44328] px-4 py-3 rounded-2xl text-xs font-black flex items-center gap-2 shadow-md shrink-0">
+          <button type="button" onClick={openAddModal} className="self-start sm:self-center bg-[#FAF7F2] text-[#B44328] px-4 py-3 rounded-2xl text-xs font-black flex items-center gap-2 shadow-md shrink-0">
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>{bi("أضف عرضك", "Publier", "Post Offer")}</span>
           </button>
@@ -652,7 +716,7 @@ export default function LiveSoukHome() {
         <button type="button" onClick={() => { setActiveTab("home"); window.scrollTo({ top: 240, behavior: "smooth" }); }} className="flex flex-col items-center gap-0.5 py-1 px-1.5 text-[#7A6B5D]">
           <Compass className="w-5 h-5" /><span className="text-[9px] font-extrabold">{bi("المدن", "Villes", "Cities")}</span>
         </button>
-        <button type="button" onClick={() => setIsAddModalOpen(true)} style={{ backgroundColor: "#B44328" }} className="w-12 h-12 -mt-6 rounded-2xl text-white flex items-center justify-center shadow-lg border-4 border-[#F7F3EB] shrink-0">
+        <button type="button" onClick={openAddModal} style={{ backgroundColor: "#B44328" }} className="w-12 h-12 -mt-6 rounded-2xl text-white flex items-center justify-center shadow-lg border-4 border-[#F7F3EB] shrink-0">
           <Plus className="w-6 h-6 stroke-[3]" />
         </button>
         <button type="button" onClick={() => setActiveTab("favorites")} className={`flex flex-col items-center gap-0.5 py-1 px-1.5 ${activeTab === "favorites" ? "text-[#B44328]" : "text-[#7A6B5D]"}`}>
@@ -669,7 +733,18 @@ export default function LiveSoukHome() {
           <div className="bg-[#FAF7F2] rounded-3xl max-w-md w-full p-6 border border-[#E5DEC9] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E5DEC9]">
               <h3 className="text-sm font-black flex items-center gap-2"><Sparkles className="w-5 h-5 text-[#B44328]" /><span>{bi("نشر عرض مباشر", "Publier une offre", "Post Live Offer")}</span></h3>
-              <button type="button" onClick={() => setIsAddModalOpen(false)} className="p-2 rounded-xl bg-[#F7F3EB]"><X className="w-5 h-5" /></button>
+              <div className="flex items-center gap-1.5">
+                {(formData.title || formData.seller || formData.price || formData.whatsapp || formData.live_url) && (
+                  <button
+                    type="button"
+                    onClick={clearDraft}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#F7F3EB] border border-[#E5DEC9] text-[10px] font-extrabold text-[#B44328]"
+                  >
+                    {bi("مسح المسودة", "Effacer", "Clear")}
+                  </button>
+                )}
+                <button type="button" onClick={closeAddModal} className="p-2 rounded-xl bg-[#F7F3EB]"><X className="w-5 h-5" /></button>
+              </div>
             </div>
             <form onSubmit={handleAddOffer} className="space-y-3 text-sm">
               <div>
