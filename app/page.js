@@ -4,14 +4,14 @@ import {
   ShoppingBag, Search, MapPin, MessageCircle, Heart, Plus, X,
   Star, ShieldCheck, Eye, Flame, Trash2, CheckCircle2,
   Sparkles, Loader2, Play, Store, Home, Compass, Zap, Share2,
-  Image as ImageIcon, Video, Link2, ExternalLink,
+  Image as ImageIcon, Video, Link2, ExternalLink, Truck,
 } from "lucide-react";
 
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v1";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v1";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v2";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v2";
 
 const COUNTRIES = {
   MA: {
@@ -185,6 +185,11 @@ function normalizeLiveUrl(rawUrl) {
   return `https://${trimmed}`;
 }
 
+function getItemDeliveryFee(item) {
+  const fee = Number(item?.delivery_fee ?? 0);
+  return Number.isFinite(fee) && fee > 0 ? fee : 0;
+}
+
 function LiveSoukSoukPinLogo() {
   return (
     <div className="flex items-center gap-2 select-none">
@@ -218,6 +223,8 @@ const DEFAULT_FORM = {
   price: "",
   whatsapp: "",
   live_url: "",
+  free_delivery: true,
+  delivery_fee: "",
 };
 
 export default function LiveSoukHome() {
@@ -243,6 +250,14 @@ export default function LiveSoukHome() {
   const country = COUNTRIES[countryCode];
   const isFr = country.secondLang === "fr";
   const bi = (ar, fr, en) => `${ar} • ${isFr ? fr : en}`;
+
+  const getDeliveryBadgeText = (item) => {
+    const fee = getItemDeliveryFee(item);
+    if (fee <= 0) {
+      return bi("توصيل مجاني", "Livraison gratuite", "Free Delivery");
+    }
+    return `${bi("توصيل", "Livraison", "Delivery")}: ${fee} ${country.currency}`;
+  };
 
   useEffect(() => {
     try {
@@ -291,6 +306,8 @@ export default function LiveSoukHome() {
       price: "",
       whatsapp: "",
       live_url: "",
+      free_delivery: true,
+      delivery_fee: "",
     };
     setFormData(resetValues);
     setImageFile(null);
@@ -326,6 +343,10 @@ export default function LiveSoukHome() {
   const handleAddOffer = async (e) => {
     e.preventDefault();
     if (!formData.title || !formData.seller || !formData.price || !formData.whatsapp) return;
+    const computedDeliveryFee = formData.free_delivery
+      ? 0
+      : Math.max(0, Number(formData.delivery_fee || 0));
+
     setSubmitting(true);
     try {
       const [uploadedImageUrl, uploadedVideoUrl] = await Promise.all([
@@ -335,6 +356,9 @@ export default function LiveSoukHome() {
 
       const cleanWa = formData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
       const cleanLiveUrl = normalizeLiveUrl(formData.live_url);
+      const deliveryText = computedDeliveryFee <= 0
+        ? bi("توصيل مجاني", "Livraison gratuite", "Free Delivery")
+        : `${bi("توصيل", "Livraison", "Delivery")}: ${computedDeliveryFee} ${country.currency}`;
 
       const payload = {
         title: formData.title.trim(),
@@ -342,9 +366,10 @@ export default function LiveSoukHome() {
         city: formData.city,
         category: formData.category,
         price: Number(formData.price),
+        delivery_fee: computedDeliveryFee,
         whatsapp: cleanWa,
         live_url: cleanLiveUrl || null,
-        delivery: bi("الدفع عند الاستلام", "Paiement à la livraison", "Cash on Delivery"),
+        delivery: deliveryText,
         rating: 5.0,
         verified: true,
         viewers: Math.floor(Math.random() * 55) + 20,
@@ -401,7 +426,14 @@ export default function LiveSoukHome() {
   const openWhatsApp = (item) => {
     const phone = formatPhone(item.whatsapp);
     if (!phone) return;
-    const text = encodeURIComponent(`LiveSouk (${country.name}): "${item.title}" - ${item.price} ${country.currency}`);
+    const fee = getItemDeliveryFee(item);
+    const totalWithDelivery = Number(item.price || 0) + fee;
+    const deliveryLine = fee <= 0
+      ? "التوصيل: مجاني"
+      : `تكلفة التوصيل: ${fee} ${country.currency} | المجموع مع التوصيل: ${totalWithDelivery} ${country.currency}`;
+    const text = encodeURIComponent(
+      `LiveSouk (${country.name}): "${item.title}" - الثمن: ${item.price} ${country.currency} | ${deliveryLine}`
+    );
     window.open(`https://wa.me/${phone}?text=${text}`, "_blank");
   };
 
@@ -411,16 +443,25 @@ export default function LiveSoukHome() {
     const phone = formatPhone(firstValidItem?.whatsapp);
     if (!phone) return;
 
-    const total = cart.reduce((sum, item) => sum + Number(item.price || 0), 0);
+    const itemsSubtotal = cart.reduce((sum, item) => sum + Number(item.price || 0), 0);
+    const deliveryTotal = cart.reduce((sum, item) => sum + getItemDeliveryFee(item), 0);
+    const grandTotal = itemsSubtotal + deliveryTotal;
+
     const itemsLines = cart
-      .map((item, idx) => `${idx + 1}. ${item.title} (${item.seller || "Boutique"}) — ${item.price} ${country.currency}`)
+      .map((item, idx) => {
+        const fee = getItemDeliveryFee(item);
+        const feeLabel = fee <= 0 ? "توصيل مجاني" : `توصيل ${fee} ${country.currency}`;
+        return `${idx + 1}. ${item.title} (${item.seller || "Boutique"}) — ${item.price} ${country.currency} [${feeLabel}]`;
+      })
       .join("\n");
 
     const message = [
       `LiveSouk (${country.name})`,
       `عدد المنتجات: ${cart.length}`,
       itemsLines,
-      `المجموع الكلي: ${total} ${country.currency}`,
+      `مجموع المنتجات: ${itemsSubtotal} ${country.currency}`,
+      `مجموع التوصيل: ${deliveryTotal === 0 ? "مجاني" : `${deliveryTotal} ${country.currency}`}`,
+      `المجموع الكلي: ${grandTotal} ${country.currency}`,
     ].join("\n");
 
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank");
@@ -435,7 +476,9 @@ export default function LiveSoukHome() {
     return matchCity && matchCat && matchQuery;
   });
 
-  const totalCartPrice = cart.reduce((sum, item) => sum + Number(item.price), 0);
+  const cartItemsSubtotal = cart.reduce((sum, item) => sum + Number(item.price || 0), 0);
+  const cartDeliveryTotal = cart.reduce((sum, item) => sum + getItemDeliveryFee(item), 0);
+  const totalCartPrice = cartItemsSubtotal + cartDeliveryTotal;
 
   return (
     <div dir="rtl" style={ZELLIGE_BG_STYLE} className="min-h-screen text-[#2C241E] font-sans pb-28">
@@ -690,7 +733,10 @@ export default function LiveSoukHome() {
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <span className="text-xl font-black text-[#B44328]">{item.price} <span className="text-[11px] font-bold text-[#5C4E42]">{country.currency}</span></span>
-                          <span className="block text-[10px] text-[#2E5A44] font-bold">✓ {bi("الدفع عند الاستلام", "Paiement à la livraison", "Cash on Delivery")}</span>
+                          <span className="block text-[10px] text-[#2E5A44] font-bold flex items-center gap-1 mt-0.5">
+                            <Truck className="w-3 h-3 shrink-0" />
+                            <span>{getDeliveryBadgeText(item)}</span>
+                          </span>
                         </div>
                         <button type="button" onClick={() => addToCart(item)} className="px-3 py-2 rounded-xl bg-[#F7F3EB] border border-[#E5DEC9] text-[#2C241E] text-[11px] font-extrabold shrink-0">
                           + {bi("السلة", "Panier", "Cart")}
@@ -734,7 +780,7 @@ export default function LiveSoukHome() {
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E5DEC9]">
               <h3 className="text-sm font-black flex items-center gap-2"><Sparkles className="w-5 h-5 text-[#B44328]" /><span>{bi("نشر عرض مباشر", "Publier une offre", "Post Live Offer")}</span></h3>
               <div className="flex items-center gap-1.5">
-                {(formData.title || formData.seller || formData.price || formData.whatsapp || formData.live_url) && (
+                {(formData.title || formData.seller || formData.price || formData.whatsapp || formData.live_url || !formData.free_delivery || formData.delivery_fee) && (
                   <button
                     type="button"
                     onClick={clearDraft}
@@ -761,6 +807,56 @@ export default function LiveSoukHome() {
                   <input required type="number" value={formData.price} onChange={(e) => setFormData({ ...formData, price: e.target.value })} className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
                 </div>
               </div>
+
+              <div className="bg-[#F7F3EB] p-3 rounded-2xl border border-[#E5DEC9] space-y-2.5">
+                <label className="flex items-center gap-1.5 font-bold text-[#5C4E42] text-xs">
+                  <Truck className="w-3.5 h-3.5 text-[#2E5A44]" />
+                  <span>{bi("خيار التوصيل", "Option de livraison", "Delivery Option")}</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, free_delivery: true, delivery_fee: "" })}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition ${
+                      formData.free_delivery
+                        ? "bg-[#2E5A44] text-white border-[#2E5A44]"
+                        : "bg-[#FAF7F2] text-[#5C4E42] border-[#E5DEC9]"
+                    }`}
+                  >
+                    {bi("توصيل مجاني", "Livraison gratuite", "Free Delivery")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, free_delivery: false })}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition ${
+                      !formData.free_delivery
+                        ? "bg-[#B44328] text-white border-[#B44328]"
+                        : "bg-[#FAF7F2] text-[#5C4E42] border-[#E5DEC9]"
+                    }`}
+                  >
+                    {bi("توصيل بمقابل", "Livraison payante", "Paid Delivery")}
+                  </button>
+                </div>
+
+                {!formData.free_delivery && (
+                  <div>
+                    <label className="block font-bold text-[#5C4E42] mb-1 text-xs">
+                      {bi(`تكلفة التوصيل (${country.currency}) *`, `Frais de livraison (${country.currency}) *`, `Delivery Fee (${country.currency}) *`)}
+                    </label>
+                    <input
+                      required={!formData.free_delivery}
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={formData.delivery_fee}
+                      onChange={(e) => setFormData({ ...formData, delivery_fee: e.target.value })}
+                      placeholder="مثال: 30"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("المدينة", "Ville", "City")}</label>
@@ -847,13 +943,14 @@ export default function LiveSoukHome() {
                 <button type="button" onClick={() => setIsCartOpen(false)} className="p-2 rounded-xl bg-[#F7F3EB]"><X className="w-5 h-5" /></button>
               </div>
               {cart.length === 0 ? <p className="text-center text-[#7A6B5D] py-16 text-xs font-bold">{bi("السلة فارغة", "Panier vide", "Cart is empty")}</p> : (
-                <div className="divide-y divide-[#E5DEC9] max-h-[65vh] overflow-y-auto mt-2">
+                <div className="divide-y divide-[#E5DEC9] max-h-[60vh] overflow-y-auto mt-2">
                   {cart.map((item, idx) => (
                     <div key={idx} className="py-3.5 flex items-center justify-between gap-3">
                       <div>
                         <p className="font-bold text-sm">{item.title}</p>
                         <p className="text-[11px] text-[#7A6B5D]">{item.seller}</p>
                         <p className="text-xs text-[#B44328] font-bold">{item.price} {country.currency}</p>
+                        <p className="text-[10px] text-[#2E5A44] font-bold">{getDeliveryBadgeText(item)}</p>
                       </div>
                       <button type="button" onClick={() => removeFromCart(idx)} className="p-2 text-[#7A6B5D]"><Trash2 className="w-4 h-4" /></button>
                     </div>
@@ -862,8 +959,19 @@ export default function LiveSoukHome() {
               )}
             </div>
             {cart.length > 0 && (
-              <div className="pt-4 border-t border-[#E5DEC9]">
-                <div className="flex justify-between font-black text-sm mb-4"><span>{bi("المجموع", "Total", "Total")}:</span><span className="text-[#B44328]">{totalCartPrice} {country.currency}</span></div>
+              <div className="pt-4 border-t border-[#E5DEC9] space-y-2">
+                <div className="flex justify-between text-xs font-bold text-[#5C4E42]">
+                  <span>{bi("مجموع المنتجات", "Sous-total", "Subtotal")}:</span>
+                  <span>{cartItemsSubtotal} {country.currency}</span>
+                </div>
+                <div className="flex justify-between text-xs font-bold text-[#2E5A44]">
+                  <span>{bi("مجموع التوصيل", "Livraison", "Delivery")}:</span>
+                  <span>{cartDeliveryTotal === 0 ? bi("مجاني", "Gratuit", "Free") : `${cartDeliveryTotal} ${country.currency}`}</span>
+                </div>
+                <div className="flex justify-between font-black text-sm pt-2 pb-2 border-t border-[#E5DEC9]">
+                  <span>{bi("المجموع الكلي", "Total", "Total")}:</span>
+                  <span className="text-[#B44328]">{totalCartPrice} {country.currency}</span>
+                </div>
                 <button type="button" onClick={openCartWhatsApp} style={{ backgroundColor: "#2E5A44" }} className="w-full py-3.5 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2">
                   <MessageCircle className="w-5 h-5" /><span>{bi("إتمام الطلب عبر واتساب", "Commander sur WhatsApp", "Checkout on WhatsApp")}</span>
                 </button>
@@ -913,7 +1021,11 @@ export default function LiveSoukHome() {
               {activeStream.video_url && <h3 className="text-lg font-black text-[#2C241E]">{activeStream.title}</h3>}
               <div className="flex items-center justify-between bg-[#F7F3EB] p-4 rounded-2xl border border-[#E5DEC9]">
                 <div><p className="text-[11px] text-[#7A6B5D]">{bi("المتجر", "Boutique", "Store")}</p><p className="font-black text-base">{activeStream.seller}</p></div>
-                <div><p className="text-[11px] text-[#7A6B5D]">{bi("الثمن", "Prix", "Price")}</p><p className="text-xl font-black text-[#B44328]">{activeStream.price} {country.currency}</p></div>
+                <div>
+                  <p className="text-[11px] text-[#7A6B5D]">{bi("الثمن", "Prix", "Price")}</p>
+                  <p className="text-xl font-black text-[#B44328]">{activeStream.price} {country.currency}</p>
+                  <p className="text-[10px] text-[#2E5A44] font-bold">{getDeliveryBadgeText(activeStream)}</p>
+                </div>
               </div>
               <button type="button" onClick={() => openWhatsApp(activeStream)} style={{ backgroundColor: "#2E5A44" }} className="w-full py-3.5 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2">
                 <MessageCircle className="w-5 h-5" /><span>{bi("اطلب عبر واتساب", "Commander sur WhatsApp", "Order on WhatsApp")}</span>
