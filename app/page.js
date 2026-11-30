@@ -5,14 +5,14 @@ import {
   Star, ShieldCheck, Eye, Flame, Trash2, CheckCircle2,
   Sparkles, Loader2, Play, Store, Home, Compass, Zap, Share2,
   Image as ImageIcon, Video, Link2, ExternalLink, Truck,
-  ClipboardList, Send, Users,
+  ClipboardList, Send, Users, Pencil,
 } from "lucide-react";
 
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v3";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v3";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v4";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v4";
 
 const COUNTRIES = {
   MA: {
@@ -266,6 +266,7 @@ export default function LiveSoukHome() {
   const [streams, setStreams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [activeTab, setActiveTab] = useState("home");
   const [selectedCity, setSelectedCity] = useState("ALL");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
@@ -273,6 +274,10 @@ export default function LiveSoukHome() {
   const [favorites, setFavorites] = useState([]);
   const [cart, setCart] = useState([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingStream, setEditingStream] = useState(null);
+  const [editFormData, setEditFormData] = useState(DEFAULT_FORM);
+  const [editImageFile, setEditImageFile] = useState(null);
+  const [editVideoFile, setEditVideoFile] = useState(null);
   const [showSellerGuide, setShowSellerGuide] = useState(true);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [activeStream, setActiveStream] = useState(null);
@@ -330,6 +335,31 @@ export default function LiveSoukHome() {
 
   const openAddModal = () => setIsAddModalOpen(true);
   const closeAddModal = () => setIsAddModalOpen(false);
+
+  const openEditModal = (item) => {
+    const fee = getItemDeliveryFee(item);
+    const matchedCategory = CATEGORIES.find((c) => c.id === item.category)?.id || "ملابس";
+    setEditingStream(item);
+    setEditImageFile(null);
+    setEditVideoFile(null);
+    setEditFormData({
+      title: item.title || "",
+      seller: item.seller || "",
+      city: item.city || `${country.cities[0].ar} • ${country.cities[0].alt}`,
+      category: matchedCategory,
+      price: item.price !== undefined && item.price !== null ? String(item.price) : "",
+      whatsapp: item.whatsapp || "",
+      live_url: item.live_url || "",
+      free_delivery: fee <= 0,
+      delivery_fee: fee > 0 ? String(fee) : "",
+    });
+  };
+
+  const closeEditModal = () => {
+    setEditingStream(null);
+    setEditImageFile(null);
+    setEditVideoFile(null);
+  };
 
   const clearDraft = () => {
     const firstCity = country.cities[0];
@@ -433,6 +463,105 @@ export default function LiveSoukHome() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleUpdateOffer = async (e) => {
+    e.preventDefault();
+    if (!editingStream || !editFormData.title || !editFormData.seller || !editFormData.price || !editFormData.whatsapp) return;
+
+    const computedDeliveryFee = editFormData.free_delivery
+      ? 0
+      : Math.max(0, Number(editFormData.delivery_fee || 0));
+
+    setSubmitting(true);
+    try {
+      const [uploadedImageUrl, uploadedVideoUrl] = await Promise.all([
+        uploadMediaFile(editImageFile, "images"),
+        uploadMediaFile(editVideoFile, "videos"),
+      ]);
+
+      const cleanWa = editFormData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
+      const cleanLiveUrl = normalizeLiveUrl(editFormData.live_url);
+      const deliveryText = computedDeliveryFee <= 0
+        ? bi("توصيل مجاني", "Livraison gratuite", "Free Delivery")
+        : `${bi("توصيل", "Livraison", "Delivery")}: ${computedDeliveryFee} ${country.currency}`;
+
+      const updatedPayload = {
+        title: editFormData.title.trim(),
+        seller: editFormData.seller.trim(),
+        city: editFormData.city,
+        category: editFormData.category,
+        price: Number(editFormData.price),
+        delivery_fee: computedDeliveryFee,
+        whatsapp: cleanWa,
+        live_url: cleanLiveUrl || null,
+        delivery: deliveryText,
+        image_url: uploadedImageUrl || editingStream.image_url || null,
+        video_url: uploadedVideoUrl || editingStream.video_url || null,
+      };
+
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/streams?id=eq.${encodeURIComponent(editingStream.id)}`, {
+        method: "PATCH",
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify(updatedPayload),
+      });
+
+      if (res.ok) {
+        const rows = await res.json();
+        const finalItem = rows?.[0] || { ...editingStream, ...updatedPayload };
+        setStreams((prev) => prev.map((s) => (s.id === editingStream.id ? finalItem : s)));
+        setCart((prev) => prev.map((c) => (c.id === editingStream.id ? { ...c, ...finalItem } : c)));
+        if (activeStream?.id === editingStream.id) {
+          setActiveStream(finalItem);
+        }
+        showToast(bi("تم تعديل المنتج بنجاح", "Offre modifiée avec succès", "Offer updated successfully"));
+        closeEditModal();
+      } else {
+        showToast(bi("تعذر تعديل المنتج", "Échec de la modification", "Failed to update offer"));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteOffer = async (item) => {
+    if (!item?.id) return;
+    const confirmed = window.confirm(`هل أنت متأكد من حذف المنتج "${item.title}"؟`);
+    if (!confirmed) return;
+
+    setDeletingId(item.id);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/streams?id=eq.${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          Prefer: "return=minimal",
+        },
+      });
+
+      if (res.ok) {
+        setStreams((prev) => prev.filter((s) => s.id !== item.id));
+        setCart((prev) => prev.filter((c) => c.id !== item.id));
+        setFavorites((prev) => prev.filter((f) => f !== item.id));
+        if (activeStream?.id === item.id) {
+          setActiveStream(null);
+        }
+        if (editingStream?.id === item.id) {
+          closeEditModal();
+        }
+        showToast(bi("تم حذف المنتج", "Offre supprimée", "Offer deleted"));
+      } else {
+        showToast(bi("تعذر حذف المنتج", "Échec de la suppression", "Failed to delete offer"));
+      }
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -799,7 +928,7 @@ export default function LiveSoukHome() {
                           <Heart className={`w-4 h-4 ${favorites.includes(item.id) ? "fill-[#B44328] text-[#B44328]" : "text-[#7A6B5D]"}`} />
                         </button>
                       </div>
-                      <div className="flex items-center justify-between text-xs mb-4 pb-3 border-b border-[#E5DEC9]">
+                      <div className="flex items-center justify-between text-xs mb-3 pb-3 border-b border-[#E5DEC9]">
                         <span className="font-bold text-[#5C4E42] flex items-center gap-1.5">
                           <span style={{ backgroundColor: "#2E5A44" }} className="w-5 h-5 rounded-full text-white font-black flex items-center justify-center text-[10px]">{item.seller?.charAt(0) || "S"}</span>
                           {item.seller} <ShieldCheck className="w-3.5 h-3.5 text-[#2E5A44]" />
@@ -807,6 +936,30 @@ export default function LiveSoukHome() {
                         <span className="flex items-center gap-1 text-[#B45309] font-extrabold">
                           <Star className="w-3.5 h-3.5 fill-[#D4A33C] text-[#D4A33C]" />{item.rating || "5.0"}
                         </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 mb-3">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                          className="flex-1 py-1.5 px-2.5 rounded-xl bg-[#F7F3EB] hover:bg-[#EFE9DC] border border-[#E5DEC9] text-[#2C241E] text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#2E5A44]" />
+                          <span>{bi("تعديل", "Modifier", "Edit")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === item.id}
+                          onClick={() => handleDeleteOffer(item)}
+                          className="flex-1 py-1.5 px-2.5 rounded-xl bg-[#FDF2F0] hover:bg-[#FBE4DF] border border-[#F3C6BC] text-[#B44328] text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                        >
+                          {deletingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>{bi("حذف", "Supprimer", "Delete")}</span>
+                        </button>
                       </div>
                     </div>
 
@@ -1016,6 +1169,162 @@ export default function LiveSoukHome() {
                   </>
                 ) : (
                   <span>{bi("نشر العرض الآن", "Publier maintenant", "Publish Now")}</span>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingStream && (
+        <div className="fixed inset-0 z-50 bg-[#2C241E]/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#FAF7F2] rounded-3xl max-w-md w-full p-6 border border-[#E5DEC9] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E5DEC9]">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-[#2E5A44]" />
+                <span>{bi("تعديل المنتج", "Modifier l'offre", "Edit Offer")}</span>
+              </h3>
+              <button type="button" onClick={closeEditModal} className="p-2 rounded-xl bg-[#F7F3EB]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateOffer} className="space-y-3 text-sm">
+              <div>
+                <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("اسم المنتج *", "Produit *", "Product *")}</label>
+                <input required type="text" value={editFormData.title} onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })} className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("المتجر *", "Boutique *", "Store *")}</label>
+                  <input required type="text" value={editFormData.seller} onChange={(e) => setEditFormData({ ...editFormData, seller: e.target.value })} className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("الثمن *", "Prix *", "Price *")}</label>
+                  <input required type="number" value={editFormData.price} onChange={(e) => setEditFormData({ ...editFormData, price: e.target.value })} className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
+                </div>
+              </div>
+
+              <div className="bg-[#F7F3EB] p-3 rounded-2xl border border-[#E5DEC9] space-y-2.5">
+                <label className="flex items-center gap-1.5 font-bold text-[#5C4E42] text-xs">
+                  <Truck className="w-3.5 h-3.5 text-[#2E5A44]" />
+                  <span>{bi("خيار التوصيل", "Option de livraison", "Delivery Option")}</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditFormData({ ...editFormData, free_delivery: true, delivery_fee: "" })}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition ${
+                      editFormData.free_delivery
+                        ? "bg-[#2E5A44] text-white border-[#2E5A44]"
+                        : "bg-[#FAF7F2] text-[#5C4E42] border-[#E5DEC9]"
+                    }`}
+                  >
+                    {bi("توصيل مجاني", "Livraison gratuite", "Free Delivery")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditFormData({ ...editFormData, free_delivery: false })}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition ${
+                      !editFormData.free_delivery
+                        ? "bg-[#B44328] text-white border-[#B44328]"
+                        : "bg-[#FAF7F2] text-[#5C4E42] border-[#E5DEC9]"
+                    }`}
+                  >
+                    {bi("توصيل بمقابل", "Livraison payante", "Paid Delivery")}
+                  </button>
+                </div>
+
+                {!editFormData.free_delivery && (
+                  <div>
+                    <label className="block font-bold text-[#5C4E42] mb-1 text-xs">
+                      {bi(`تكلفة التوصيل (${country.currency}) *`, `Frais de livraison (${country.currency}) *`, `Delivery Fee (${country.currency}) *`)}
+                    </label>
+                    <input
+                      required={!editFormData.free_delivery}
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={editFormData.delivery_fee}
+                      onChange={(e) => setEditFormData({ ...editFormData, delivery_fee: e.target.value })}
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E5DEC9] text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("المدينة", "Ville", "City")}</label>
+                  <select value={editFormData.city} onChange={(e) => setEditFormData({ ...editFormData, city: e.target.value })} className="w-full px-3 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9] text-xs">
+                    {country.cities.map((c) => <option key={c.ar} value={`${c.ar} • ${c.alt}`}>{c.ar} • {c.alt}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("الفئة", "Catégorie", "Category")}</label>
+                  <select value={editFormData.category} onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })} className="w-full px-3 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9] text-xs">
+                    {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{bi(c.ar, c.fr, c.en)}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("رقم واتساب *", "WhatsApp *", "WhatsApp *")}</label>
+                <input required type="tel" value={editFormData.whatsapp} onChange={(e) => setEditFormData({ ...editFormData, whatsapp: e.target.value })} className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9]" />
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 font-bold text-[#5C4E42] mb-1 text-xs">
+                  <Link2 className="w-3.5 h-3.5 text-[#B44328]" />
+                  <span>{bi("رابط البث المباشر (اختياري)", "Lien du direct (optionnel)", "Live Stream Link (optional)")}</span>
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={editFormData.live_url}
+                  onChange={(e) => setEditFormData({ ...editFormData, live_url: e.target.value })}
+                  placeholder="https://tiktok.com/... أو instagram.com/... أو youtube.com/..."
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#F7F3EB] border border-[#E5DEC9] text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#B44328] cursor-pointer text-center">
+                  <ImageIcon className="w-5 h-5 text-[#B44328]" />
+                  <span className="text-[11px] font-extrabold text-[#2C241E]">
+                    {editImageFile ? editImageFile.name.slice(0, 14) : bi("تغيير الصورة", "Changer photo", "Change Photo")}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setEditImageFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#2E5A44] cursor-pointer text-center">
+                  <Video className="w-5 h-5 text-[#2E5A44]" />
+                  <span className="text-[11px] font-extrabold text-[#2C241E]">
+                    {editVideoFile ? editVideoFile.name.slice(0, 14) : bi("تغيير الفيديو", "Changer vidéo", "Change Video")}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={(e) => setEditVideoFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <button type="submit" disabled={submitting} style={{ backgroundColor: "#2E5A44" }} className="w-full py-3 rounded-2xl text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2">
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{bi("جاري حفظ التعديلات...", "Mise à jour...", "Saving...")}</span>
+                  </>
+                ) : (
+                  <span>{bi("حفظ التعديلات", "Enregistrer", "Save Changes")}</span>
                 )}
               </button>
             </form>
