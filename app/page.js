@@ -5,13 +5,14 @@ import {
   Star, ShieldCheck, Eye, Flame, Trash2, CheckCircle2,
   Sparkles, Loader2, Play, Store, Home, Compass, Zap, Share2,
   Image as ImageIcon, Video, Link2, ExternalLink, Truck,
+  ClipboardList, Send, Users,
 } from "lucide-react";
 
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v2";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v2";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v3";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v3";
 
 const COUNTRIES = {
   MA: {
@@ -148,6 +149,39 @@ const CATEGORIES = [
   { id: "عطور", icon: "✨", ar: "عطور", fr: "Parfums", en: "Perfumes" },
 ];
 
+const SELLER_JOURNEY_STEPS = [
+  {
+    step: "1",
+    icon: ClipboardList,
+    title: "إدخال بيانات المنتج",
+    desc: "اكتب اسم المنتج، المتجر، الثمن، المدينة، الفئة، ورقم واتساب (يتم حفظ المسودة تلقائياً).",
+  },
+  {
+    step: "2",
+    icon: Truck,
+    title: "تحديد التوصيل",
+    desc: "اختر توصيل مجاني أو توصيل بمقابل وحدد تكلفته بوضوح.",
+  },
+  {
+    step: "3",
+    icon: Video,
+    title: "الصور والفيديو والبث",
+    desc: "أضف صورة أو فيديو للمنتج ورابط بث مباشر اختياري لجذب انتباه الزبناء.",
+  },
+  {
+    step: "4",
+    icon: Send,
+    title: "نشر العرض فوراً",
+    desc: "اضغط نشر العرض الآن ليظهر المنتج مباشرة أمام الزبناء في الصفحة الرئيسية.",
+  },
+  {
+    step: "5",
+    icon: Users,
+    title: "التواصل مع الزبناء",
+    desc: "تستقبل طلبات الزبناء مباشرة على واتساب بتفاصيل المنتج والتوصيل لإتمام البيع.",
+  },
+];
+
 const SAFE_GRADIENTS = [
   "linear-gradient(135deg, #B44328 0%, #7C2D12 50%, #2E5A44 100%)",
   "linear-gradient(135deg, #2E5A44 0%, #143D2B 55%, #B44328 100%)",
@@ -239,6 +273,7 @@ export default function LiveSoukHome() {
   const [favorites, setFavorites] = useState([]);
   const [cart, setCart] = useState([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [showSellerGuide, setShowSellerGuide] = useState(true);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [activeStream, setActiveStream] = useState(null);
   const [toast, setToast] = useState("");
@@ -560,7 +595,7 @@ export default function LiveSoukHome() {
         </section>
       )}
 
-      <section className="max-w-6xl mx-auto px-4 pt-2.5">
+      <section className="max-w-6xl mx-auto px-4 pt-2.5 space-y-3">
         <div style={{ background: "linear-gradient(135deg, #B44328 0%, #8E301B 55%, #2E5A44 100%)" }} className="rounded-3xl text-[#FAF7F2] p-5 sm:p-7 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="max-w-xl">
             <div className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full text-[11px] font-extrabold text-[#FDE68A] mb-2.5">
@@ -579,6 +614,52 @@ export default function LiveSoukHome() {
             <span>{bi("أضف عرضك", "Publier", "Post Offer")}</span>
           </button>
         </div>
+
+        {showSellerGuide && (
+          <div className="bg-[#FAF7F2]/95 rounded-3xl border border-[#E5DEC9] p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <span style={{ backgroundColor: "#2E5A44" }} className="w-7 h-7 rounded-xl text-white flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-xs sm:text-sm font-black text-[#2C241E]">
+                    كيف يضع البائع منتجه ويتواصل مع الزبناء؟ (5 مراحل)
+                  </h2>
+                  <p className="text-[10px] text-[#7A6B5D] font-bold">
+                    من إضافة العرض مع التوصيل والوسائط إلى استقبال الطلبات مباشرة على واتساب
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSellerGuide(false)}
+                className="p-1.5 rounded-xl bg-[#F7F3EB] border border-[#E5DEC9] text-[#7A6B5D] hover:text-[#2C241E]"
+                aria-label="إخفاء الدليل"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              {SELLER_JOURNEY_STEPS.map((s) => {
+                const IconComp = s.icon;
+                return (
+                  <div key={s.step} className="bg-[#F7F3EB] rounded-2xl p-3 border border-[#E5DEC9] flex flex-col justify-between gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <span style={{ backgroundColor: "#B44328" }} className="w-5 h-5 rounded-full text-white text-[10px] font-black flex items-center justify-center">
+                        {s.step}
+                      </span>
+                      <IconComp className="w-4 h-4 text-[#2E5A44]" />
+                    </div>
+                    <p className="text-xs font-black text-[#2C241E]">{s.title}</p>
+                    <p className="text-[10px] text-[#5C4E42] leading-relaxed">{s.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="max-w-6xl mx-auto px-4 pt-4 space-y-2.5">
@@ -792,6 +873,14 @@ export default function LiveSoukHome() {
                 <button type="button" onClick={closeAddModal} className="p-2 rounded-xl bg-[#F7F3EB]"><X className="w-5 h-5" /></button>
               </div>
             </div>
+
+            <div className="mb-3.5 bg-[#EEF3EF] border border-[#C7D8CC] rounded-2xl p-3 text-[11px] text-[#1E3A2F] space-y-1">
+              <p className="font-black text-[#2E5A44]">مراحل نشر المنتج والتواصل مع الزبناء:</p>
+              <p>1. اكتب بيانات المنتج والمدينة والفئة ورقم واتساب.</p>
+              <p>2. حدد التوصيل (مجاني أو بتكلفة) وأضف الصورة أو الفيديو أو رابط البث.</p>
+              <p>3. اضغط «نشر العرض الآن» لتستقبل طلبات الزبناء مباشرة على واتساب.</p>
+            </div>
+
             <form onSubmit={handleAddOffer} className="space-y-3 text-sm">
               <div>
                 <label className="block font-bold text-[#5C4E42] mb-1 text-xs">{bi("اسم المنتج *", "Produit *", "Product *")}</label>
