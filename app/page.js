@@ -11,8 +11,8 @@ import {
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v6";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v6";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v7";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v7";
 
 const COUNTRIES = {
   MA: {
@@ -197,8 +197,9 @@ const ZELLIGE_BG_STYLE = {
 async function uploadMediaFile(file, folder) {
   if (!file) return { url: null, error: null };
   try {
-    const ext = file.name.split(".").pop() || "bin";
-    const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const ext = (file.name.split(".").pop() || "bin").replace(/[^a-zA-Z0-9]/g, "");
+    const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext || "bin"}`;
+    const filePath = `${folder}/${safeName}`;
     const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${filePath}`, {
       method: "POST",
       headers: {
@@ -233,10 +234,10 @@ function getAllItemImages(item) {
   const list = [];
   if (Array.isArray(item?.extra_images)) {
     for (const u of item.extra_images) {
-      if (u && !list.includes(u)) list.push(u);
+      if (typeof u === "string" && u && !list.includes(u)) list.push(u);
     }
   }
-  if (item?.image_url && !list.includes(item.image_url)) {
+  if (typeof item?.image_url === "string" && item.image_url && !list.includes(item.image_url)) {
     list.unshift(item.image_url);
   }
   return list;
@@ -246,10 +247,10 @@ function getAllItemVideos(item) {
   const list = [];
   if (Array.isArray(item?.extra_videos)) {
     for (const u of item.extra_videos) {
-      if (u && !list.includes(u)) list.push(u);
+      if (typeof u === "string" && u && !list.includes(u)) list.push(u);
     }
   }
-  if (item?.video_url && !list.includes(item.video_url)) {
+  if (typeof item?.video_url === "string" && item.video_url && !list.includes(item.video_url)) {
     list.unshift(item.video_url);
   }
   return list;
@@ -444,17 +445,27 @@ export default function LiveSoukHome() {
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3800);
+    setTimeout(() => setToast(""), 4000);
+  };
+
+  const loadStreams = async () => {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/streams?select=*&order=created_at.desc`, {
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
+        cache: "no-store",
+      });
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data)) setStreams(data);
+      }
+    } catch {}
+    finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    fetch(`${SUPABASE_URL}/rest/v1/streams?select=*&order=created_at.desc`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
-    })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => { if (Array.isArray(data)) setStreams(data); })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    loadStreams();
   }, []);
 
   const handleAddOffer = async (e) => {
@@ -517,18 +528,13 @@ export default function LiveSoukHome() {
         },
         body: JSON.stringify(payload),
       });
+
       if (res.ok) {
-        const rows = await res.json();
-        const savedRow = {
-          ...(rows?.[0] || { ...payload, id: Date.now() }),
-          extra_images: uploadedImages,
-          extra_videos: uploadedVideos,
-        };
-        setStreams((prev) => [savedRow, ...prev]);
+        await loadStreams();
         showToast(
           uploadErrors.length > 0
             ? bi("تم النشر مع تعذر رفع بعض الملفات", "Publié avec quelques erreurs fichiers", "Published with file warnings")
-            : bi("تم النشر بنجاح", "Publié avec succès", "Published successfully")
+            : bi("تم النشر وحفظ الصور في قاعدة البيانات", "Publié et enregistré", "Published and saved")
         );
         clearDraft();
         setIsAddModalOpen(false);
@@ -608,20 +614,8 @@ export default function LiveSoukHome() {
       });
 
       if (res.ok) {
-        const rows = await res.json();
-        const finalItem = {
-          ...(rows?.[0] || { ...editingStream, ...updatedPayload }),
-          extra_images: finalImages,
-          extra_videos: finalVideos,
-        };
-        setStreams((prev) => prev.map((s) => (s.id === editingStream.id ? finalItem : s)));
-        setCart((prev) => prev.map((c) => (c.id === editingStream.id ? { ...c, ...finalItem } : c)));
-        if (activeStream?.id === editingStream.id) {
-          setActiveStream(finalItem);
-          setActiveSlideIndex(0);
-          setActiveVideoIndex(0);
-        }
-        showToast(bi("تم تعديل المنتج بنجاح", "Offre modifiée avec succès", "Offer updated successfully"));
+        await loadStreams();
+        showToast(bi("تم تعديل المنتج وحفظه بنجاح", "Offre modifiée et enregistrée", "Offer updated and saved"));
         closeEditModal();
       } else {
         showToast(bi("تعذر تعديل المنتج", "Échec de la modification", "Failed to update offer"));
