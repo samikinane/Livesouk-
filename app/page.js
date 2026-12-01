@@ -5,14 +5,14 @@ import {
   Star, ShieldCheck, Eye, Flame, Trash2, CheckCircle2,
   Sparkles, Loader2, Play, Store, Home, Compass, Zap, Share2,
   Image as ImageIcon, Video, Link2, ExternalLink, Truck,
-  ClipboardList, Send, Users, Pencil,
+  ClipboardList, Send, Users, Pencil, ChevronLeft, ChevronRight,
 } from "lucide-react";
 
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v4";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v4";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v5";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v5";
 
 const COUNTRIES = {
   MA: {
@@ -166,7 +166,7 @@ const SELLER_JOURNEY_STEPS = [
     step: "3",
     icon: Video,
     title: "الصور والفيديو والبث",
-    desc: "أضف صورة أو فيديو للمنتج ورابط بث مباشر اختياري لجذب انتباه الزبناء.",
+    desc: "أضف عدداً مفتوحاً من الصور والفيديوهات للمنتج مع إمكانية إضافة رابط بث مباشر.",
   },
   {
     step: "4",
@@ -210,6 +210,38 @@ async function uploadMediaFile(file, folder) {
   });
   if (!res.ok) return null;
   return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${filePath}`;
+}
+
+async function uploadMultipleMediaFiles(files, folder) {
+  if (!Array.isArray(files) || files.length === 0) return [];
+  const uploaded = await Promise.all(files.map((f) => uploadMediaFile(f, folder)));
+  return uploaded.filter(Boolean);
+}
+
+function getAllItemImages(item) {
+  const list = [];
+  if (Array.isArray(item?.extra_images)) {
+    for (const u of item.extra_images) {
+      if (u && !list.includes(u)) list.push(u);
+    }
+  }
+  if (item?.image_url && !list.includes(item.image_url)) {
+    list.unshift(item.image_url);
+  }
+  return list;
+}
+
+function getAllItemVideos(item) {
+  const list = [];
+  if (Array.isArray(item?.extra_videos)) {
+    for (const u of item.extra_videos) {
+      if (u && !list.includes(u)) list.push(u);
+    }
+  }
+  if (item?.video_url && !list.includes(item.video_url)) {
+    list.unshift(item.video_url);
+  }
+  return list;
 }
 
 function normalizeLiveUrl(rawUrl) {
@@ -276,14 +308,17 @@ export default function LiveSoukHome() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingStream, setEditingStream] = useState(null);
   const [editFormData, setEditFormData] = useState(DEFAULT_FORM);
-  const [editImageFile, setEditImageFile] = useState(null);
-  const [editVideoFile, setEditVideoFile] = useState(null);
+  const [editImageFiles, setEditImageFiles] = useState([]);
+  const [editVideoFiles, setEditVideoFiles] = useState([]);
   const [showSellerGuide, setShowSellerGuide] = useState(true);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [activeStream, setActiveStream] = useState(null);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const [cardImageIndexes, setCardImageIndexes] = useState({});
   const [toast, setToast] = useState("");
-  const [imageFile, setImageFile] = useState(null);
-  const [videoFile, setVideoFile] = useState(null);
+  const [imageFiles, setImageFiles] = useState([]);
+  const [videoFiles, setVideoFiles] = useState([]);
   const [formData, setFormData] = useState(DEFAULT_FORM);
   const [draftLoaded, setDraftLoaded] = useState(false);
 
@@ -336,12 +371,18 @@ export default function LiveSoukHome() {
   const openAddModal = () => setIsAddModalOpen(true);
   const closeAddModal = () => setIsAddModalOpen(false);
 
+  const openStreamModal = (item) => {
+    setActiveSlideIndex(0);
+    setActiveVideoIndex(0);
+    setActiveStream(item);
+  };
+
   const openEditModal = (item) => {
     const fee = getItemDeliveryFee(item);
     const matchedCategory = CATEGORIES.find((c) => c.id === item.category)?.id || "ملابس";
     setEditingStream(item);
-    setEditImageFile(null);
-    setEditVideoFile(null);
+    setEditImageFiles([]);
+    setEditVideoFiles([]);
     setEditFormData({
       title: item.title || "",
       seller: item.seller || "",
@@ -357,8 +398,8 @@ export default function LiveSoukHome() {
 
   const closeEditModal = () => {
     setEditingStream(null);
-    setEditImageFile(null);
-    setEditVideoFile(null);
+    setEditImageFiles([]);
+    setEditVideoFiles([]);
   };
 
   const clearDraft = () => {
@@ -375,8 +416,8 @@ export default function LiveSoukHome() {
       delivery_fee: "",
     };
     setFormData(resetValues);
-    setImageFile(null);
-    setVideoFile(null);
+    setImageFiles([]);
+    setVideoFiles([]);
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
       localStorage.removeItem(MODAL_OPEN_KEY);
@@ -414,9 +455,9 @@ export default function LiveSoukHome() {
 
     setSubmitting(true);
     try {
-      const [uploadedImageUrl, uploadedVideoUrl] = await Promise.all([
-        uploadMediaFile(imageFile, "images"),
-        uploadMediaFile(videoFile, "videos"),
+      const [uploadedImages, uploadedVideos] = await Promise.all([
+        uploadMultipleMediaFiles(imageFiles, "images"),
+        uploadMultipleMediaFiles(videoFiles, "videos"),
       ]);
 
       const cleanWa = formData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
@@ -440,8 +481,10 @@ export default function LiveSoukHome() {
         viewers: Math.floor(Math.random() * 55) + 20,
         is_live: true,
         color: "terracotta-olive",
-        image_url: uploadedImageUrl,
-        video_url: uploadedVideoUrl,
+        image_url: uploadedImages[0] || null,
+        video_url: uploadedVideos[0] || null,
+        extra_images: uploadedImages,
+        extra_videos: uploadedVideos,
       };
 
       const res = await fetch(`${SUPABASE_URL}/rest/v1/streams`, {
@@ -456,7 +499,12 @@ export default function LiveSoukHome() {
       });
       if (res.ok) {
         const rows = await res.json();
-        setStreams((prev) => [rows[0] || { ...payload, id: Date.now() }, ...prev]);
+        const savedRow = {
+          ...(rows?.[0] || { ...payload, id: Date.now() }),
+          extra_images: uploadedImages,
+          extra_videos: uploadedVideos,
+        };
+        setStreams((prev) => [savedRow, ...prev]);
         showToast(bi("تم النشر بنجاح", "Publié avec succès", "Published successfully"));
         clearDraft();
         setIsAddModalOpen(false);
@@ -476,10 +524,20 @@ export default function LiveSoukHome() {
 
     setSubmitting(true);
     try {
-      const [uploadedImageUrl, uploadedVideoUrl] = await Promise.all([
-        uploadMediaFile(editImageFile, "images"),
-        uploadMediaFile(editVideoFile, "videos"),
+      const [newlyUploadedImages, newlyUploadedVideos] = await Promise.all([
+        uploadMultipleMediaFiles(editImageFiles, "images"),
+        uploadMultipleMediaFiles(editVideoFiles, "videos"),
       ]);
+
+      const existingImages = getAllItemImages(editingStream);
+      const existingVideos = getAllItemVideos(editingStream);
+
+      const finalImages = newlyUploadedImages.length > 0
+        ? [...existingImages, ...newlyUploadedImages]
+        : existingImages;
+      const finalVideos = newlyUploadedVideos.length > 0
+        ? [...existingVideos, ...newlyUploadedVideos]
+        : existingVideos;
 
       const cleanWa = editFormData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
       const cleanLiveUrl = normalizeLiveUrl(editFormData.live_url);
@@ -497,8 +555,10 @@ export default function LiveSoukHome() {
         whatsapp: cleanWa,
         live_url: cleanLiveUrl || null,
         delivery: deliveryText,
-        image_url: uploadedImageUrl || editingStream.image_url || null,
-        video_url: uploadedVideoUrl || editingStream.video_url || null,
+        image_url: finalImages[0] || null,
+        video_url: finalVideos[0] || null,
+        extra_images: finalImages,
+        extra_videos: finalVideos,
       };
 
       const res = await fetch(`${SUPABASE_URL}/rest/v1/streams?id=eq.${encodeURIComponent(editingStream.id)}`, {
@@ -514,11 +574,17 @@ export default function LiveSoukHome() {
 
       if (res.ok) {
         const rows = await res.json();
-        const finalItem = rows?.[0] || { ...editingStream, ...updatedPayload };
+        const finalItem = {
+          ...(rows?.[0] || { ...editingStream, ...updatedPayload }),
+          extra_images: finalImages,
+          extra_videos: finalVideos,
+        };
         setStreams((prev) => prev.map((s) => (s.id === editingStream.id ? finalItem : s)));
         setCart((prev) => prev.map((c) => (c.id === editingStream.id ? { ...c, ...finalItem } : c)));
         if (activeStream?.id === editingStream.id) {
           setActiveStream(finalItem);
+          setActiveSlideIndex(0);
+          setActiveVideoIndex(0);
         }
         showToast(bi("تم تعديل المنتج بنجاح", "Offre modifiée avec succès", "Offer updated successfully"));
         closeEditModal();
@@ -571,7 +637,7 @@ export default function LiveSoukHome() {
       window.open(targetUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    setActiveStream(item);
+    openStreamModal(item);
   };
 
   const toggleFavorite = (id) => setFavorites((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -644,6 +710,9 @@ export default function LiveSoukHome() {
   const cartDeliveryTotal = cart.reduce((sum, item) => sum + getItemDeliveryFee(item), 0);
   const totalCartPrice = cartItemsSubtotal + cartDeliveryTotal;
 
+  const activeImages = activeStream ? getAllItemImages(activeStream) : [];
+  const activeVideos = activeStream ? getAllItemVideos(activeStream) : [];
+
   return (
     <div dir="rtl" style={ZELLIGE_BG_STYLE} className="min-h-screen text-[#2C241E] font-sans pb-28">
       {toast && (
@@ -705,21 +774,24 @@ export default function LiveSoukHome() {
               </div>
               <span className="text-[10px] font-bold text-[#5C4E42]">{bi("بثك", "Direct", "Live")}</span>
             </button>
-            {streams.slice(0, 10).map((story) => (
-              <button type="button" key={`story-${story.id}`} onClick={() => handleOpenStream(story)} className="flex flex-col items-center gap-1 shrink-0">
-                <div style={{ background: "linear-gradient(45deg, #D4A33C, #B44328, #2E5A44)" }} className="relative p-[2.5px] rounded-full">
-                  {story.image_url ? (
-                    <img src={story.image_url} alt={story.seller} className="w-[52px] h-[52px] rounded-full object-cover border-2 border-[#FAF7F2]" />
-                  ) : (
-                    <div className="w-[52px] h-[52px] rounded-full bg-[#FAF7F2] flex items-center justify-center font-black text-base text-[#2C241E] border-2 border-[#FAF7F2]">
-                      {story.seller?.charAt(0) || "S"}
-                    </div>
-                  )}
-                  <span style={{ backgroundColor: "#B44328" }} className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-white text-[7px] font-black px-1.5 rounded-full">LIVE</span>
-                </div>
-                <span className="text-[10px] font-bold text-[#5C4E42] max-w-[64px] truncate">{story.seller}</span>
-              </button>
-            ))}
+            {streams.slice(0, 10).map((story) => {
+              const storyImages = getAllItemImages(story);
+              return (
+                <button type="button" key={`story-${story.id}`} onClick={() => handleOpenStream(story)} className="flex flex-col items-center gap-1 shrink-0">
+                  <div style={{ background: "linear-gradient(45deg, #D4A33C, #B44328, #2E5A44)" }} className="relative p-[2.5px] rounded-full">
+                    {storyImages[0] ? (
+                      <img src={storyImages[0]} alt={story.seller} className="w-[52px] h-[52px] rounded-full object-cover border-2 border-[#FAF7F2]" />
+                    ) : (
+                      <div className="w-[52px] h-[52px] rounded-full bg-[#FAF7F2] flex items-center justify-center font-black text-base text-[#2C241E] border-2 border-[#FAF7F2]">
+                        {story.seller?.charAt(0) || "S"}
+                      </div>
+                    )}
+                    <span style={{ backgroundColor: "#B44328" }} className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-white text-[7px] font-black px-1.5 rounded-full">LIVE</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#5C4E42] max-w-[64px] truncate">{story.seller}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}
@@ -850,6 +922,11 @@ export default function LiveSoukHome() {
               const catObj = CATEGORIES.find((c) => c.id === item.category);
               const catLabel = catObj ? bi(catObj.ar, catObj.fr, catObj.en) : item.category;
               const cardBg = SAFE_GRADIENTS[idx % SAFE_GRADIENTS.length];
+              const itemImages = getAllItemImages(item);
+              const itemVideos = getAllItemVideos(item);
+              const currentCardImgIdx = cardImageIndexes[item.id] || 0;
+              const displayImage = itemImages[currentCardImgIdx % Math.max(itemImages.length, 1)] || null;
+
               return (
                 <article key={item.id} className="bg-[#FAF7F2] rounded-[26px] border border-[#E5DEC9] overflow-hidden shadow-sm hover:shadow-lg transition flex flex-col">
                   <div
@@ -857,10 +934,10 @@ export default function LiveSoukHome() {
                     style={{ background: cardBg }}
                     className="relative h-56 p-4 text-white flex flex-col justify-between cursor-pointer overflow-hidden"
                   >
-                    {item.image_url ? (
+                    {displayImage ? (
                       <>
                         <img
-                          src={item.image_url}
+                          src={displayImage}
                           alt={item.title}
                           className="absolute inset-0 w-full h-full object-cover"
                         />
@@ -877,7 +954,7 @@ export default function LiveSoukHome() {
                     )}
 
                     <div className="relative z-10 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span style={{ backgroundColor: "#B44328" }} className="border border-white/30 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow">
                           <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
                           {bi("DIRECT", "DIRECT", "LIVE")}
@@ -885,9 +962,14 @@ export default function LiveSoukHome() {
                         <span className="bg-black/40 backdrop-blur-md text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1">
                           <Eye className="w-3 h-3" />{item.viewers || 43}
                         </span>
-                        {item.video_url && (
+                        {itemImages.length > 1 && (
+                          <span className="bg-black/55 backdrop-blur-md text-[10px] font-black px-2 py-1 rounded-full flex items-center gap-1">
+                            <ImageIcon className="w-3 h-3 text-[#FDE68A]" /> {itemImages.length}
+                          </span>
+                        )}
+                        {itemVideos.length > 0 && (
                           <span className="bg-[#2E5A44]/90 backdrop-blur-md text-[10px] font-black px-2 py-1 rounded-full flex items-center gap-1">
-                            <Video className="w-3 h-3 text-[#FDE68A]" /> VIDEO
+                            <Video className="w-3 h-3 text-[#FDE68A]" /> {itemVideos.length > 1 ? `${itemVideos.length} VIDEOS` : "VIDEO"}
                           </span>
                         )}
                       </div>
@@ -896,8 +978,41 @@ export default function LiveSoukHome() {
                       </button>
                     </div>
 
+                    {itemImages.length > 1 && (
+                      <div className="relative z-10 flex items-center justify-between px-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardImageIndexes((prev) => ({
+                              ...prev,
+                              [item.id]: (currentCardImgIdx + 1) % itemImages.length,
+                            }));
+                          }}
+                          className="p-1.5 rounded-full bg-black/45 hover:bg-black/65 text-white"
+                          aria-label="الصورة التالية"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardImageIndexes((prev) => ({
+                              ...prev,
+                              [item.id]: (currentCardImgIdx - 1 + itemImages.length) % itemImages.length,
+                            }));
+                          }}
+                          className="p-1.5 rounded-full bg-black/45 hover:bg-black/65 text-white"
+                          aria-label="الصورة السابقة"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
                     <div className="relative z-10 flex flex-col items-center gap-2 my-auto">
-                      {!item.image_url && (
+                      {!displayImage && (
                         <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-lg">
                           <span className="text-2xl">{catObj?.icon || "🛍️"}</span>
                         </div>
@@ -906,7 +1021,7 @@ export default function LiveSoukHome() {
                         {item.live_url ? <ExternalLink className="w-3 h-3 text-[#FDE68A]" /> : <Play className="w-3 h-3 fill-[#FDE68A]" />}
                         {item.live_url
                           ? bi("شاهد العرض المباشر", "Voir le direct", "Watch Live")
-                          : item.video_url
+                          : itemVideos.length > 0
                             ? bi("شاهد فيديو المنتج", "Voir la vidéo", "Watch Video")
                             : bi("شاهد العرض المباشر", "Voir le direct", "Watch Live")}
                       </span>
@@ -923,7 +1038,7 @@ export default function LiveSoukHome() {
                   <div className="p-4 flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-2">
-                        <h3 onClick={() => setActiveStream(item)} className="font-black text-[#2C241E] text-base leading-snug cursor-pointer">{item.title}</h3>
+                        <h3 onClick={() => openStreamModal(item)} className="font-black text-[#2C241E] text-base leading-snug cursor-pointer">{item.title}</h3>
                         <button type="button" onClick={() => toggleFavorite(item.id)} className="p-2 rounded-xl bg-[#F7F3EB] border border-[#E5DEC9] shrink-0">
                           <Heart className={`w-4 h-4 ${favorites.includes(item.id) ? "fill-[#B44328] text-[#B44328]" : "text-[#7A6B5D]"}`} />
                         </button>
@@ -1014,7 +1129,7 @@ export default function LiveSoukHome() {
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E5DEC9]">
               <h3 className="text-sm font-black flex items-center gap-2"><Sparkles className="w-5 h-5 text-[#B44328]" /><span>{bi("نشر عرض مباشر", "Publier une offre", "Post Live Offer")}</span></h3>
               <div className="flex items-center gap-1.5">
-                {(formData.title || formData.seller || formData.price || formData.whatsapp || formData.live_url || !formData.free_delivery || formData.delivery_fee) && (
+                {(formData.title || formData.seller || formData.price || formData.whatsapp || formData.live_url || !formData.free_delivery || formData.delivery_fee || imageFiles.length > 0 || videoFiles.length > 0) && (
                   <button
                     type="button"
                     onClick={clearDraft}
@@ -1030,7 +1145,7 @@ export default function LiveSoukHome() {
             <div className="mb-3.5 bg-[#EEF3EF] border border-[#C7D8CC] rounded-2xl p-3 text-[11px] text-[#1E3A2F] space-y-1">
               <p className="font-black text-[#2E5A44]">مراحل نشر المنتج والتواصل مع الزبناء:</p>
               <p>1. اكتب بيانات المنتج والمدينة والفئة ورقم واتساب.</p>
-              <p>2. حدد التوصيل (مجاني أو بتكلفة) وأضف الصورة أو الفيديو أو رابط البث.</p>
+              <p>2. حدد التوصيل (مجاني أو بتكلفة) وأضف عدداً مفتوحاً من الصور والفيديوهات أو رابط البث.</p>
               <p>3. اضغط «نشر العرض الآن» لتستقبل طلبات الزبناء مباشرة على واتساب.</p>
             </div>
 
@@ -1137,12 +1252,13 @@ export default function LiveSoukHome() {
                 <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#B44328] cursor-pointer text-center">
                   <ImageIcon className="w-5 h-5 text-[#B44328]" />
                   <span className="text-[11px] font-extrabold text-[#2C241E]">
-                    {imageFile ? imageFile.name.slice(0, 14) : bi("صورة المنتج", "Photo produit", "Product Photo")}
+                    {imageFiles.length > 0 ? `${imageFiles.length} ${bi("صور مختارة", "photos", "photos")}` : bi("صور المنتج (متعددة)", "Photos produit", "Product Photos")}
                   </span>
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                    multiple
+                    onChange={(e) => setImageFiles(Array.from(e.target.files || []))}
                     className="hidden"
                   />
                 </label>
@@ -1150,12 +1266,13 @@ export default function LiveSoukHome() {
                 <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#2E5A44] cursor-pointer text-center">
                   <Video className="w-5 h-5 text-[#2E5A44]" />
                   <span className="text-[11px] font-extrabold text-[#2C241E]">
-                    {videoFile ? videoFile.name.slice(0, 14) : bi("فيديو المنتج", "Vidéo produit", "Product Video")}
+                    {videoFiles.length > 0 ? `${videoFiles.length} ${bi("فيديوهات مختارة", "vidéos", "videos")}` : bi("فيديوهات المنتج (متعددة)", "Vidéos produit", "Product Videos")}
                   </span>
                   <input
                     type="file"
                     accept="video/*"
-                    onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+                    multiple
+                    onChange={(e) => setVideoFiles(Array.from(e.target.files || []))}
                     className="hidden"
                   />
                 </label>
@@ -1293,12 +1410,13 @@ export default function LiveSoukHome() {
                 <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#B44328] cursor-pointer text-center">
                   <ImageIcon className="w-5 h-5 text-[#B44328]" />
                   <span className="text-[11px] font-extrabold text-[#2C241E]">
-                    {editImageFile ? editImageFile.name.slice(0, 14) : bi("تغيير الصورة", "Changer photo", "Change Photo")}
+                    {editImageFiles.length > 0 ? `+${editImageFiles.length} ${bi("صور جديدة", "photos", "photos")}` : bi("إضافة صور", "Ajouter photos", "Add Photos")}
                   </span>
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={(e) => setEditImageFile(e.target.files?.[0] || null)}
+                    multiple
+                    onChange={(e) => setEditImageFiles(Array.from(e.target.files || []))}
                     className="hidden"
                   />
                 </label>
@@ -1306,12 +1424,13 @@ export default function LiveSoukHome() {
                 <label className="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-[#F7F3EB] border border-dashed border-[#2E5A44] cursor-pointer text-center">
                   <Video className="w-5 h-5 text-[#2E5A44]" />
                   <span className="text-[11px] font-extrabold text-[#2C241E]">
-                    {editVideoFile ? editVideoFile.name.slice(0, 14) : bi("تغيير الفيديو", "Changer vidéo", "Change Video")}
+                    {editVideoFiles.length > 0 ? `+${editVideoFiles.length} ${bi("فيديوهات جديدة", "vidéos", "videos")}` : bi("إضافة فيديوهات", "Ajouter vidéos", "Add Videos")}
                   </span>
                   <input
                     type="file"
                     accept="video/*"
-                    onChange={(e) => setEditVideoFile(e.target.files?.[0] || null)}
+                    multiple
+                    onChange={(e) => setEditVideoFiles(Array.from(e.target.files || []))}
                     className="hidden"
                   />
                 </label>
@@ -1381,12 +1500,13 @@ export default function LiveSoukHome() {
 
       {activeStream && (
         <div className="fixed inset-0 z-50 bg-[#2C241E]/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#FAF7F2] rounded-3xl max-w-lg w-full overflow-hidden border border-[#E5DEC9] shadow-2xl">
-            {activeStream.video_url ? (
+          <div className="bg-[#FAF7F2] rounded-3xl max-w-lg w-full overflow-hidden border border-[#E5DEC9] shadow-2xl max-h-[90vh] overflow-y-auto">
+            {activeVideos.length > 0 ? (
               <div className="relative bg-black">
                 <video
-                  src={activeStream.video_url}
-                  poster={activeStream.image_url || undefined}
+                  key={activeVideos[activeVideoIndex % activeVideos.length]}
+                  src={activeVideos[activeVideoIndex % activeVideos.length]}
+                  poster={activeImages[0] || undefined}
                   controls
                   autoPlay
                   playsInline
@@ -1395,10 +1515,26 @@ export default function LiveSoukHome() {
                 <button type="button" onClick={() => setActiveStream(null)} className="absolute top-3 left-3 bg-black/60 text-white p-2 rounded-full">
                   <X className="w-5 h-5" />
                 </button>
+                {activeVideos.length > 1 && (
+                  <div className="flex items-center justify-center gap-2 p-2 bg-black/80 overflow-x-auto">
+                    {activeVideos.map((_, vIdx) => (
+                      <button
+                        key={vIdx}
+                        type="button"
+                        onClick={() => setActiveVideoIndex(vIdx)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-black ${
+                          activeVideoIndex === vIdx ? "bg-[#B44328] text-white" : "bg-white/15 text-white/80"
+                        }`}
+                      >
+                        فيديو {vIdx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            ) : activeStream.image_url ? (
+            ) : activeImages.length > 0 ? (
               <div className="relative h-64 bg-black">
-                <img src={activeStream.image_url} alt={activeStream.title} className="w-full h-full object-cover" />
+                <img src={activeImages[activeSlideIndex % activeImages.length]} alt={activeStream.title} className="w-full h-full object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/35" />
                 <div className="absolute top-4 inset-x-4 flex justify-between items-center text-white">
                   <span style={{ backgroundColor: "#B44328" }} className="px-3 py-1 rounded-full text-xs font-black">{bi("مباشر", "DIRECT", "LIVE")} • {activeStream.city}</span>
@@ -1415,8 +1551,26 @@ export default function LiveSoukHome() {
                 <h3 className="text-xl font-black">{activeStream.title}</h3>
               </div>
             )}
+
             <div className="p-6 space-y-4">
-              {activeStream.video_url && <h3 className="text-lg font-black text-[#2C241E]">{activeStream.title}</h3>}
+              {activeImages.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {activeImages.map((imgUrl, iIdx) => (
+                    <button
+                      key={iIdx}
+                      type="button"
+                      onClick={() => setActiveSlideIndex(iIdx)}
+                      className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 ${
+                        activeSlideIndex === iIdx ? "border-[#B44328]" : "border-transparent opacity-75"
+                      }`}
+                    >
+                      <img src={imgUrl} alt={`${activeStream.title} ${iIdx + 1}`} className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeVideos.length > 0 && <h3 className="text-lg font-black text-[#2C241E]">{activeStream.title}</h3>}
               <div className="flex items-center justify-between bg-[#F7F3EB] p-4 rounded-2xl border border-[#E5DEC9]">
                 <div><p className="text-[11px] text-[#7A6B5D]">{bi("المتجر", "Boutique", "Store")}</p><p className="font-black text-base">{activeStream.seller}</p></div>
                 <div>
