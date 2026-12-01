@@ -11,8 +11,8 @@ import {
 const SUPABASE_URL = "https://yvicrakxdkotiiqqaytp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_n07Cj8nMSHGFmMpuwrArrQ_S8MPBUAx";
 const STORAGE_BUCKET = "media";
-const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v5";
-const MODAL_OPEN_KEY = "livesouk_add_modal_open_v5";
+const DRAFT_STORAGE_KEY = "livesouk_offer_draft_v6";
+const MODAL_OPEN_KEY = "livesouk_add_modal_open_v6";
 
 const COUNTRIES = {
   MA: {
@@ -195,27 +195,38 @@ const ZELLIGE_BG_STYLE = {
 };
 
 async function uploadMediaFile(file, folder) {
-  if (!file) return null;
-  const ext = file.name.split(".").pop() || "bin";
-  const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${filePath}`, {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-      "Content-Type": file.type || "application/octet-stream",
-      "x-upsert": "true",
-    },
-    body: file,
-  });
-  if (!res.ok) return null;
-  return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${filePath}`;
+  if (!file) return { url: null, error: null };
+  try {
+    const ext = file.name.split(".").pop() || "bin";
+    const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${filePath}`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": file.type || "application/octet-stream",
+        "x-upsert": "true",
+      },
+      body: file,
+    });
+    if (!res.ok) {
+      return { url: null, error: `فشل رفع ${file.name} (${res.status})` };
+    }
+    return {
+      url: `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${filePath}`,
+      error: null,
+    };
+  } catch {
+    return { url: null, error: `تعذر الاتصال لتنزيل ${file.name}` };
+  }
 }
 
 async function uploadMultipleMediaFiles(files, folder) {
-  if (!Array.isArray(files) || files.length === 0) return [];
-  const uploaded = await Promise.all(files.map((f) => uploadMediaFile(f, folder)));
-  return uploaded.filter(Boolean);
+  if (!Array.isArray(files) || files.length === 0) return { urls: [], errors: [] };
+  const results = await Promise.all(files.map((f) => uploadMediaFile(f, folder)));
+  const urls = results.map((r) => r.url).filter(Boolean);
+  const errors = results.map((r) => r.error).filter(Boolean);
+  return { urls, errors };
 }
 
 function getAllItemImages(item) {
@@ -433,7 +444,7 @@ export default function LiveSoukHome() {
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3200);
+    setTimeout(() => setToast(""), 3800);
   };
 
   useEffect(() => {
@@ -455,10 +466,19 @@ export default function LiveSoukHome() {
 
     setSubmitting(true);
     try {
-      const [uploadedImages, uploadedVideos] = await Promise.all([
+      const [imgUpload, vidUpload] = await Promise.all([
         uploadMultipleMediaFiles(imageFiles, "images"),
         uploadMultipleMediaFiles(videoFiles, "videos"),
       ]);
+
+      const uploadedImages = imgUpload.urls;
+      const uploadedVideos = vidUpload.urls;
+      const uploadErrors = [...imgUpload.errors, ...vidUpload.errors];
+
+      if (uploadErrors.length > 0 && uploadedImages.length === 0 && imageFiles.length > 0) {
+        showToast(uploadErrors[0]);
+        return;
+      }
 
       const cleanWa = formData.whatsapp.replace(/[^0-9]/g, "").replace(/^0/, country.dial);
       const cleanLiveUrl = normalizeLiveUrl(formData.live_url);
@@ -505,9 +525,15 @@ export default function LiveSoukHome() {
           extra_videos: uploadedVideos,
         };
         setStreams((prev) => [savedRow, ...prev]);
-        showToast(bi("تم النشر بنجاح", "Publié avec succès", "Published successfully"));
+        showToast(
+          uploadErrors.length > 0
+            ? bi("تم النشر مع تعذر رفع بعض الملفات", "Publié avec quelques erreurs fichiers", "Published with file warnings")
+            : bi("تم النشر بنجاح", "Publié avec succès", "Published successfully")
+        );
         clearDraft();
         setIsAddModalOpen(false);
+      } else {
+        showToast(bi("تعذر حفظ المنتج في قاعدة البيانات", "Erreur de sauvegarde", "Failed to save offer"));
       }
     } finally {
       setSubmitting(false);
@@ -524,10 +550,19 @@ export default function LiveSoukHome() {
 
     setSubmitting(true);
     try {
-      const [newlyUploadedImages, newlyUploadedVideos] = await Promise.all([
+      const [imgUpload, vidUpload] = await Promise.all([
         uploadMultipleMediaFiles(editImageFiles, "images"),
         uploadMultipleMediaFiles(editVideoFiles, "videos"),
       ]);
+
+      const newlyUploadedImages = imgUpload.urls;
+      const newlyUploadedVideos = vidUpload.urls;
+      const uploadErrors = [...imgUpload.errors, ...vidUpload.errors];
+
+      if (uploadErrors.length > 0 && newlyUploadedImages.length === 0 && editImageFiles.length > 0) {
+        showToast(uploadErrors[0]);
+        return;
+      }
 
       const existingImages = getAllItemImages(editingStream);
       const existingVideos = getAllItemVideos(editingStream);
